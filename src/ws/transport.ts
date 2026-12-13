@@ -13,7 +13,8 @@ import { finiteTimeout, parseRetryAfter, setRetryAfter, startTimer } from '../co
 
 /** An open WebSocket, whichever library provides it. */
 export interface Socket {
-  send(data: string): void;
+  /** A string goes as a text message, bytes as a binary one. */
+  send(data: string | Uint8Array): void;
   /** Closes with a close frame. */
   close(code: number, reason: string): void;
   /** Drops the connection at once (a dead peer would never answer a close frame). */
@@ -28,7 +29,7 @@ export interface SocketHandlers {
 }
 
 export interface OpenOptions {
-  /** `wss://…/v1/text-to-speech/ws`, without credentials. */
+  /** `wss://…/v1/text-to-speech/ws` (or another endpoint), without credentials. */
   url: string;
   apiKey: string;
   /** X-API-Key, identity and default headers, for transports that can send headers. */
@@ -53,7 +54,7 @@ interface WsClient {
   on(event: 'close', listener: (code: number, reason: { toString(): string }) => void): void;
   on(event: 'error', listener: (err: Error) => void): void;
   on(event: 'unexpected-response', listener: (req: { destroy(): void }, res: UpgradeResponse) => void): void;
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   terminate(): void;
 }

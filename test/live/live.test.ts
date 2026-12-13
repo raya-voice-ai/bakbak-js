@@ -188,3 +188,52 @@ describe.skipIf(!enabled || !websocket)('live: WebSocket', () => {
     }
   });
 });
+
+describe.skipIf(!enabled)('live: speech to text (k1)', () => {
+  const words = ['पैकेज', 'डिलीवरी', 'धन्यवाद', 'एजेंट', 'समय'];
+  const speech = async (container: 'wav' | 'raw') =>
+    (
+      await sdk().tts.generate({
+        ...hi('आपका पैकेज आज शाम तक पहुँच जाएगा। डिलीवरी से पहले हमारा एजेंट आपको कॉल करेगा। धन्यवाद।'),
+        output_format: { container, encoding: 'pcm_s16le', sample_rate: 16000 },
+      })
+    ).data;
+
+  it('transcribes a whole file', async () => {
+    const result = await sdk().stt.transcribe({ file: await speech('wav'), language: 'hi' });
+    expect(result.requestId).toBeTruthy();
+    expect(result.status).toBe('success');
+    expect(words.some((w) => result.transcript.includes(w))).toBe(true);
+    expect(result.duration_ms ?? 0).toBeGreaterThan(1000);
+    expect(result.segments.length).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!websocket)('transcribes in real time, with finalize and end', async () => {
+    const pcm = await speech('raw'); // 16 kHz 16-bit mono
+    const stream = sdk().stt.stream({ language_hints: ['hi'], enable_endpoint_detection: true });
+    const started = performance.now();
+    await stream.connect();
+    const connected = performance.now() - started;
+    let first: number | undefined;
+    const feeding = (async () => {
+      for (let i = 0; i < pcm.length; i += 640) {
+        stream.send(pcm.subarray(i, i + 640)); // 20 ms, twice real time
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      stream.finalize();
+      stream.end();
+    })();
+    const types: string[] = [];
+    for await (const event of stream) {
+      if (first === undefined && event.type === 'transcript' && (event.final || event.partial))
+        first = performance.now() - started;
+      types.push(event.type);
+    }
+    await feeding;
+    expect(types.at(-1)).toBe('finished');
+    expect(types).toContain('finalized');
+    expect(words.some((w) => stream.transcript.includes(w))).toBe(true);
+    expect(first).toBeDefined();
+    console.log(`stt stream: connected in ${connected.toFixed(0)} ms, first text at ${first?.toFixed(0)} ms`);
+  });
+});

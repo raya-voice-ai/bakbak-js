@@ -5,7 +5,7 @@ import * as sdk from '../src/index';
 
 export const CONFORMANCE = new URL('../conformance/', import.meta.url);
 
-export function loadScenarios<T>(kind: 'http' | 'ws'): T[] {
+export function loadScenarios<T>(kind: 'http' | 'ws' | 'stt'): T[] {
   const dir = new URL(`${kind}/`, CONFORMANCE);
   return readdirSync(dir)
     .filter((f) => f.endsWith('.json'))
