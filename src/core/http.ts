@@ -128,7 +128,9 @@ export async function errorFromResponse(res: Response): Promise<BakbakError> {
 export interface Endpoint {
   method: 'GET' | 'POST';
   path: string;
-  body?: string | undefined;
+  body?: string | Uint8Array<ArrayBuffer> | undefined;
+  /** The body's content type; `application/json` by default. */
+  contentType?: string | undefined;
   accept: string;
 }
 
@@ -140,7 +142,7 @@ export async function fetchOk(
   attempt: Attempt,
 ): Promise<Response> {
   const headers: Record<string, string> = { ...cfg.headers, Accept: endpoint.accept };
-  if (endpoint.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (endpoint.body !== undefined) headers['Content-Type'] = endpoint.contentType ?? 'application/json';
   if (options?.headers) Object.assign(headers, options.headers);
   const res = await cfg.fetch(cfg.baseURL + endpoint.path, {
     method: endpoint.method,

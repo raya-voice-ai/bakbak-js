@@ -1,11 +1,14 @@
 # Bakbak JavaScript SDK
 
-The official JavaScript and TypeScript client for the **Bakbak text-to-speech API** by Raya:
-natural Hindi, Indic and Indian-English voices, streamed with low latency.
+The official JavaScript and TypeScript client for the **Bakbak speech API** by Raya:
+natural Hindi, Indic and Indian-English voices, streamed with low latency, and speech to text
+with k1, from whole files or in real time.
 
 - One small package, **zero runtime dependencies**, typed end to end.
 - Whole files, Server-Sent Events streaming, and a **WebSocket** that carries many requests
   in ordered contexts, made for voice agents and LLM output.
+- **Speech to text** with k1: whole files, and a real-time stream that reconnects by itself
+  and sends again the audio that was not final yet.
 - Runs on **Node 20+**, **Bun**, **Deno**, **Cloudflare Workers** and browsers.
 - Retries, timeouts and errors that behave the same in every official Bakbak client.
 
@@ -42,6 +45,7 @@ read the same. Full documentation: [the JavaScript SDK guide](https://docs.bakba
 - [Whole files](#whole-files)
 - [Streaming over SSE](#streaming-over-sse)
 - [WebSocket](#websocket): contexts, LLM token streams, cancel, telephony
+- [Speech to text](#speech-to-text): whole files, real-time streams
 - [Sentence splitting](#sentence-splitting)
 - [Audio formats and WAV](#audio-formats-and-wav)
 - [Configuration](#configuration)
@@ -230,6 +234,73 @@ go to `ws.onNotice`:
 ws.onNotice = (error) => console.warn('websocket notice:', error.message);
 ```
 
+## Speech to text
+
+### Whole files
+
+```ts
+import { readFile } from 'node:fs/promises';
+
+const result = await client.stt.transcribe({ file: await readFile('call.wav'), language: 'hi' });
+console.log(result.transcript);
+for (const s of result.segments) console.log(s.start_ms, s.end_ms, s.text);
+```
+
+`file` is bytes (`Uint8Array`, `Buffer`, `ArrayBuffer`) or a `Blob`/`File`: WAV or MP3, up
+to 32 MiB. `language` is optional (k1 detects it), and `style` picks the script:
+`formatted` (the default), `mixed`, `native` or `auto`. The result keeps the API's field
+names (`transcript`, `language`, `duration_ms`, `segments`) and adds `requestId`. Failures
+are retried like the text-to-speech requests.
+
+### Real time
+
+`client.stt.stream()` opens `/v1/speech-to-text/stream`. Send raw audio as it is captured,
+and read events as they arrive:
+
+```ts
+const stream = client.stt.stream({
+  sample_rate: 16000, // pcm_s16le, mono by default
+  language_hints: ['hi', 'en'],
+  enable_endpoint_detection: true,
+});
+await stream.connect(); // before the caller speaks: the first audio pays no handshake
+
+mic.on('data', (pcm: Uint8Array) => stream.send(pcm)); // 20 ms at a time; copied, never held back
+mic.on('end', () => stream.end());
+
+for await (const event of stream) {
+  if (event.type === 'transcript') process.stdout.write(event.final); // final text never changes
+  if (event.type === 'end_of_turn') console.log(); // the speaker finished a turn
+}
+```
+
+| Event         | When                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `transcript`  | new words: `final` (settled text), `partial` (words still being decided; each replaces the last), `tokens` with times on the stream's timeline, `finalAudioMs`, `totalAudioMs` |
+| `end_of_turn` | the speaker finished a turn (with `enable_endpoint_detection`), with the turn's text                                                                                           |
+| `finalized`   | the answer to `stream.finalize()`: everything sent before it is final                                                                                                          |
+| `finished`    | after `end()`, once the last words are final; then the stream closes                                                                                                           |
+| `model_event` | k1 events such as `speech_start`, with `k1: { events: true }`                                                                                                                  |
+
+The stream is built for long calls on real networks:
+
+- **It reconnects by itself.** If the connection drops, it opens a new one and sends again
+  the audio from the last final word on (up to 30 s): the words being spoken when it dropped
+  are not lost, final words are not repeated, and event times stay on one timeline. A
+  connection that was working is reopened at once; repeated failures back off, then fail.
+- **A heartbeat finds dead connections.** When nothing has been sent or received for
+  `heartbeatInterval` (5 s), it pings; no answer within twice that, and it reconnects. The
+  ping also keeps a paused stream from the server's 20 s idle limit.
+- **`send()` never blocks or waits.** Audio goes out at once, split into messages of at most
+  one second. While reconnecting, it is kept and sent when the connection is back.
+- Errors the server reports on the stream are the same classes as HTTP errors (for example
+  `InsufficientCreditsError` when credits run out), thrown by the `for await` loop after the
+  events before them, and by later `send()` calls.
+
+`stream.close()` stops at once; `end()` and reading to `finished` gets every word. Pass
+`signal` to close it with an `AbortSignal`. In browsers it needs `dangerouslyAllowBrowser`,
+like the rest of the client.
+
 ## Sentence splitting
 
 The segmenter behind `sendStream()` is exported. It never splits where a sentence does not
@@ -414,6 +485,9 @@ key to another address: a 3xx surfaces as an `APIStatusError` with its status.
   `await client.warmup()` opens the connection before the first synthesis.
 - **Ask for the format you play**, such as `pcm_s16le` at your output rate or `pcm_mulaw` at
   8 kHz for telephony, so nothing needs converting.
+- **Open speech-to-text streams early** with `await stream.connect()`, and send audio as it
+  is captured, 20 to 100 ms at a time. For phone calls send 8 kHz μ-law as is
+  (`audio_format: 'mulaw', sample_rate: 8000`).
 - Measure with
   [`examples/bench-ttfa.ts`](https://github.com/raya-voice-ai/bakbak-js/blob/main/examples/bench-ttfa.ts),
   which reports time to first audio for SSE and the WebSocket.
@@ -455,12 +529,16 @@ types itself. Set `BAKBAK_API_KEY`; `BAKBAK_BASE_URL` is optional.
 | [`llm-tokens.ts`](https://github.com/raya-voice-ai/bakbak-js/blob/main/examples/llm-tokens.ts)                 | Speak an LLM's reply as it is written (fake tokens, or any OpenAI-compatible stream). |
 | [`telephony-mulaw.ts`](https://github.com/raya-voice-ai/bakbak-js/blob/main/examples/telephony-mulaw.ts)       | 8 kHz μ-law for telephony.                                                            |
 | [`bench-ttfa.ts`](https://github.com/raya-voice-ai/bakbak-js/blob/main/examples/bench-ttfa.ts)                 | Time to first audio, p50/p95, SSE vs WebSocket.                                       |
+| [`stt-file.ts`](https://github.com/raya-voice-ai/bakbak-js/blob/main/examples/stt-file.ts)                     | Transcribe a whole WAV or MP3 file with k1.                                           |
+| [`stt-realtime.ts`](https://github.com/raya-voice-ai/bakbak-js/blob/main/examples/stt-realtime.ts)             | Real-time transcription, at microphone pace, with partial and final text.             |
 
 ## Learn more
 
 - [JavaScript SDK guide](https://docs.bakbak.si/sdks/javascript).
 - [WebSocket API reference](https://docs.bakbak.si/text-to-speech/websocket).
 - [TTS errors](https://docs.bakbak.si/text-to-speech/errors).
+- [Speech to text](https://docs.bakbak.si/speech-to-text/overview) and
+  [real-time streaming](https://docs.bakbak.si/speech-to-text/streaming).
 - [`conformance/BEHAVIOR.md`](https://github.com/raya-voice-ai/bakbak-js/blob/main/conformance/BEHAVIOR.md):
   the behaviour every official Bakbak client follows (Python, JavaScript, the MCP server and
   the LiveKit plugin).

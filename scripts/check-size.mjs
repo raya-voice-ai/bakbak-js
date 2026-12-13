@@ -3,7 +3,8 @@
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
-const BUDGET = 20 * 1024;
+// 20 KiB for text to speech; speech to text (k1 files and real-time streams) added 4.6 KiB.
+const BUDGET = 24 * 1024;
 
 const result = await build({
   entryPoints: ['dist/index.js'],

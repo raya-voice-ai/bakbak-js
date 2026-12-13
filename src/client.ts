@@ -2,6 +2,7 @@ import type { ClientOptions, Config, FetchFn, RequestOptions } from './core/conf
 import { BakbakError } from './core/errors';
 import { detectRuntime, readEnv } from './core/runtime';
 import { defaultSleep } from './core/util';
+import { STT } from './resources/stt';
 import { TTS } from './resources/tts';
 import { Voices } from './resources/voices';
 import { VERSION } from './version';
@@ -17,16 +18,19 @@ function positive(name: string, value: number | undefined, fallback: number): nu
 }
 
 /**
- * The Bakbak text-to-speech client.
+ * The Bakbak client: text to speech, speech to text and voices.
  *
  * ```ts
  * const client = new Bakbak(); // reads BAKBAK_API_KEY
  * const audio = await client.tts.generate({ text: 'नमस्ते', voice_id, language: 'hi', model: 'm1' });
+ * const { transcript } = await client.stt.transcribe({ file: audio.data });
  * ```
  */
 export class Bakbak {
   /** Text-to-speech: `generate()`, `stream()` and `websocket()`. */
   readonly tts: TTS;
+  /** Speech-to-text with k1: `transcribe()` and the real-time `stream()`. */
+  readonly stt: STT;
   /** The voice catalog. */
   readonly voices: Voices;
   /** The API base URL in use. */
@@ -81,6 +85,7 @@ export class Bakbak {
       webSocket: options.webSocket ?? 'auto',
     };
     this.tts = new TTS(this.#cfg);
+    this.stt = new STT(this.#cfg);
     this.voices = new Voices(this.#cfg);
   }
 

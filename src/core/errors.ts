@@ -334,6 +334,25 @@ export function makeStatusError(
   });
 }
 
+/**
+ * The error for a speech-to-text stream's error message (BEHAVIOR.md §12.3):
+ * `{"tokens": [], "error_code": <status>, "error_type", "error_message"}`.
+ */
+export function makeStreamError(frame: Record<string, unknown>, status: number): APIStatusError {
+  const Cls = classForStatus(status);
+  return new Cls(
+    stringField(frame, 'error_message')?.trim()
+      ? (frame.error_message as string)
+      : renderMessage(undefined, status),
+    {
+      status,
+      errorCode: stringField(frame, 'error_type'),
+      retryable: isRetryable(frame, status),
+      body: frame,
+    },
+  );
+}
+
 /** The error for an in-band `error` event that arrives after audio. */
 export function makeInterruptedFromEvent(
   event: Record<string, unknown>,
