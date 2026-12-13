@@ -4,6 +4,13 @@ All notable changes to this package are documented here. The format follows
 [Conventional Commits](https://www.conventionalcommits.org/) and the file is maintained by
 release-please.
 
+## [1.0.0-rc.7](https://github.com/raya-voice-ai/bakbak-js/compare/v1.0.0-rc.6...v1.0.0-rc.7) (2026-12-13)
+
+
+### Features
+
+* speech to text with k1: client.stt.transcribe() for whole files and client.stt.stream() for real time, reconnecting without losing words ([dfe7635](https://github.com/raya-voice-ai/bakbak-js/commit/dfe7635565cce2e368101d7e557ac4ddf455153d))
+
 ## [1.0.0-rc.6](https://github.com/raya-voice-ai/bakbak-js/compare/v1.0.0-rc.5...v1.0.0-rc.6) (2026-11-22)
 
 
