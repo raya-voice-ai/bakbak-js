@@ -1,6 +1,6 @@
 {
   "name": "bakbak",
-  "version": "1.0.0-rc.6",
+  "version": "1.0.0-rc.7",
   "description": "Official JavaScript and TypeScript SDK for the Bakbak speech API by Raya: text to speech and speech to text",
   "license": "Apache-2.0",
   "author": "Raya Voice AI <support@getraya.app>",
